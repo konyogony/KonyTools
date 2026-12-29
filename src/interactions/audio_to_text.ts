@@ -12,17 +12,7 @@ import {
 import ky from 'ky';
 import { admins } from '@/utils';
 
-const replaceWords = (value: string): string =>
-    [
-        { from: 'алло', to: 'ало' },
-        { from: 'блядь', to: 'блять' },
-    ].reduce(
-        (text, { from, to }) =>
-            text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${from}(?![\\p{L}\\p{N}])`, 'giu'), (word) =>
-                word[0] === word[0].toUpperCase() ? `${to[0].toUpperCase()}${to.slice(1)}` : to,
-            ),
-        value,
-    );
+const cooldowns = new Map<string, number>();
 
 export const options = new ContextMenuCommandBuilder()
     .setName('audio_to_text')
@@ -31,17 +21,6 @@ export const options = new ContextMenuCommandBuilder()
     .setContexts([InteractionContextType.BotDM, InteractionContextType.Guild, InteractionContextType.PrivateChannel]);
 
 export const run = async (interaction: MessageContextMenuCommandInteraction) => {
-    if (!Object.values(admins).includes(interaction.user.id)) {
-        const unauthorized = new TextDisplayBuilder().setContent('You are not allowed to use this command');
-
-        return interaction.reply({
-            components: [unauthorized],
-            flags:
-                (interaction.context !== InteractionContextType.BotDM ? MessageFlags.Ephemeral : 0) |
-                MessageFlags.IsComponentsV2,
-        });
-    }
-
     const audio = interaction.targetMessage.attachments.find((a) => a.contentType?.startsWith('audio/'));
 
     if (!audio) {
@@ -55,19 +34,57 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
         });
     }
 
+    const isAdmin = Object.values(admins).includes(interaction.user.id);
+
+    if (!isAdmin && audio.duration !== null && audio.duration > 180) {
+        const long = new TextDisplayBuilder().setContent('Audio is too long');
+
+        return interaction.reply({
+            components: [long],
+            flags:
+                (interaction.context !== InteractionContextType.BotDM ? MessageFlags.Ephemeral : 0) |
+                MessageFlags.IsComponentsV2,
+        });
+    }
+
+    if (!isAdmin) {
+        const now = Date.now();
+        const lastUsed = cooldowns.get(interaction.user.id);
+
+        if (lastUsed && now - lastUsed < 60_000) {
+            const cooldown = new TextDisplayBuilder().setContent(
+                `You are on cooldown. Try again in ${Math.ceil((60_000 - (now - lastUsed)) / 1000)}s`,
+            );
+
+            return interaction.reply({
+                components: [cooldown],
+                flags:
+                    (interaction.context !== InteractionContextType.BotDM ? MessageFlags.Ephemeral : 0) |
+                    MessageFlags.IsComponentsV2,
+            });
+        }
+
+        cooldowns.set(interaction.user.id, now);
+        setTimeout(() => {
+            if (cooldowns.get(interaction.user.id) === now) cooldowns.delete(interaction.user.id);
+        }, 60_000).unref();
+    }
+
     consola.info(`audio_to_text: ${interaction.user.tag} transcribing ${audio.name}`);
     await interaction.deferReply();
 
+    const startedAt = performance.now();
     const response = await ky.post(
         `https://api.cloudflare.com/client/v4/accounts/${Bun.env.CLOUDFLARE_ACCOUNT_ID}/ai/run`,
         {
             headers: { Authorization: `Bearer ${Bun.env.CLOUDFLARE_API_KEY}` },
             json: {
-                model: 'assemblyai/universal-3-pro',
+                model: 'elevenlabs/scribe-v3',
                 input: {
-                    audio_url: audio.url,
-                    speaker_labels: true,
-                    disfluencies: true,
+                    source_url: audio.url,
+                    diarize: true,
+                    tag_audio_events: true,
+                    keyterms: ['ало', 'блять'],
                 },
             },
             timeout: 60000,
@@ -92,23 +109,69 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
         result: {
             result: {
                 text: string;
-                utterances?: { text: string; speaker: string }[] | null;
+                words: {
+                    text: string;
+                    type: 'word' | 'spacing' | 'audio_event';
+                    speaker_id?: string | null;
+                }[];
             };
         };
     }>();
 
     consola.info('audio_to_text: transcription complete');
 
+    const turns: { speaker: string | null; text: string }[] = [];
+    for (const word of result.words) {
+        const current = turns.at(-1);
+
+        if (!current || (word.speaker_id && current.speaker && word.speaker_id !== current.speaker)) {
+            turns.push({ speaker: word.speaker_id ?? null, text: word.text });
+            continue;
+        }
+
+        if (word.speaker_id && !current.speaker) {
+            current.speaker = word.speaker_id;
+        }
+
+        current.text += word.text;
+    }
+
+    const speakers = new Set(result.words.map((word) => word.speaker_id).filter(Boolean)).size > 1;
+    const lines: string[] = [];
+    for (const turn of turns) {
+        const text = turn.text
+            .replace(
+                /\[(shouting|screaming|whispering|whisper|singing)\]\s*([^.!?[\n]+[.!?]?)/gi,
+                (_match, event: string, speech: string) => {
+                    const body = speech.trim();
+
+                    if (event === 'singing') return `♪ ${body} ♪`;
+                    if (event === 'shouting' || event === 'screaming') return `**${body.toUpperCase()}**`;
+
+                    return `*${body}*`;
+                },
+            )
+            .replace(/\[([^\]]+)\]/g, (_match, event: string) => (event === 'music' ? '🎵' : `*[${event}]*`))
+            .replace(/[ \t]+/g, ' ')
+            .trim();
+
+        if (!text) continue;
+
+        if (!speakers || !turn.speaker) {
+            lines.push(text);
+            continue;
+        }
+
+        lines.push(
+            `**${turn.speaker.replace(/^speaker_(\d+)$/i, (_match, id: string) => `Speaker ${Number(id) + 1}`)}:** ${text}`,
+        );
+    }
+
     const transcription = new TextDisplayBuilder().setContent(
         [
             '**Transcription:**',
-            result.utterances &&
-            result.utterances.length > 0 &&
-            new Set(result.utterances.map((u) => u.speaker)).size > 1
-                ? result.utterances
-                      .map((utterance) => `Speaker ${utterance.speaker}: ${replaceWords(utterance.text)}`)
-                      .join('\n')
-                : replaceWords(result.text),
+            lines.join('\n') || result.text,
+            `-# generated in ${((performance.now() - startedAt) / 1000).toFixed(4)}s`,
         ].join('\n'),
     );
 
