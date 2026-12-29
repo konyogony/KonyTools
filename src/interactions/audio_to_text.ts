@@ -83,7 +83,6 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
                 input: {
                     source_url: audio.url,
                     diarize: true,
-                    tag_audio_events: true,
                     keyterms: ['ало', 'блять'],
                 },
             },
@@ -122,6 +121,8 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
 
     const turns: { speaker: string | null; text: string }[] = [];
     for (const word of result.words) {
+        if (word.type === 'audio_event') continue;
+
         const current = turns.at(-1);
 
         if (!current || (word.speaker_id && current.speaker && word.speaker_id !== current.speaker)) {
@@ -136,24 +137,10 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
         current.text += word.text;
     }
 
-    const speakers = new Set(result.words.map((word) => word.speaker_id).filter(Boolean)).size > 1;
+    const speakers = new Set(turns.map((turn) => turn.speaker).filter(Boolean)).size > 1;
     const lines: string[] = [];
     for (const turn of turns) {
-        const text = turn.text
-            .replace(
-                /\[(shouting|screaming|whispering|whisper|singing)\]\s*([^.!?[\n]+[.!?]?)/gi,
-                (_match, event: string, speech: string) => {
-                    const body = speech.trim();
-
-                    if (event === 'singing') return `♪ ${body} ♪`;
-                    if (event === 'shouting' || event === 'screaming') return `**${body.toUpperCase()}**`;
-
-                    return `*${body}*`;
-                },
-            )
-            .replace(/\[([^\]]+)\]/g, (_match, event: string) => (event === 'music' ? '🎵' : `*[${event}]*`))
-            .replace(/[ \t]+/g, ' ')
-            .trim();
+        const text = turn.text.replace(/[ \t]+/g, ' ').trim();
 
         if (!text) continue;
 
@@ -171,7 +158,7 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
         [
             '**Transcription:**',
             lines.join('\n') || result.text,
-            `-# generated in ${((performance.now() - startedAt) / 1000).toFixed(4)}s`,
+            `-# generated in ${((performance.now() - startedAt) / 1000).toFixed(2)}s`,
         ].join('\n'),
     );
 
