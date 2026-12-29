@@ -11,8 +11,6 @@
     },
     "dependencies": {
         "@resvg/resvg-js": "^2.6.2",
-        "@tanstack/ai": "^0.5.0",
-        "@tanstack/ai-gemini": "^0.5.0",
         "consola": "^3.4.2",
         "convert-layout": "^0.11.1",
         "date-fns": "^4.1.0",

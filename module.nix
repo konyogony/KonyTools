@@ -12,10 +12,6 @@
       if cfg.discordTokenFile != null
       then "@DISCORD_TOKEN@"
       else null;
-    GEMINI_API_KEY =
-      if cfg.geminiKeyFile != null
-      then "@GEMINI_API_KEY@"
-      else null;
     CLOUDFLARE_ACCOUNT_ID = cfg.cloudflareAccountId;
     CLOUDFLARE_API_KEY =
       if cfg.cloudflareKeyFile != null
@@ -31,10 +27,6 @@
 
       ${lib.optionalString (cfg.discordTokenFile != null) ''
         replace-secret '@DISCORD_TOKEN@' ${lib.escapeShellArg cfg.discordTokenFile} /var/lib/konytools/.env
-      ''}
-
-      ${lib.optionalString (cfg.geminiKeyFile != null) ''
-        replace-secret '@GEMINI_API_KEY@' ${lib.escapeShellArg cfg.geminiKeyFile} /var/lib/konytools/.env
       ''}
 
       ${lib.optionalString (cfg.cloudflareKeyFile != null) ''
@@ -68,11 +60,6 @@ in {
     };
 
     discordTokenFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-    };
-
-    geminiKeyFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
     };

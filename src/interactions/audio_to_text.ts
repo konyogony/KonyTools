@@ -55,8 +55,6 @@ export const run = async (interaction: MessageContextMenuCommandInteraction) => 
         });
     }
 
-    if (!Bun.env.GEMINI_API_KEY) return;
-
     consola.info(`audio_to_text: ${interaction.user.tag} transcribing ${audio.name}`);
     await interaction.deferReply();
 
