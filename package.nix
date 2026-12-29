@@ -8,7 +8,7 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "konytools";
-  version = "unstable-2026-02-20";
+  version = "unstable-2026-12-29";
 
   src = lib.cleanSource ./.;
 
@@ -45,7 +45,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
     dontFixup = true;
 
-    outputHash = "sha256-g4GWQfkr19Oo/SzROArnKiwDgfsiRQpW2HBtZZaxkbY=";
+    outputHash = "sha256-NkUA3wL5JrD6pOKvV6V5JBgqQo6Pywx2F5PZ5Ev9FXQ=";
     outputHashAlgo = "sha256";
     outputHashMode = "recursive";
   };
